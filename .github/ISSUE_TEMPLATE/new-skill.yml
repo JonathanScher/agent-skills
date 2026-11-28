@@ -1,0 +1,27 @@
+name: New Skill Proposal
+description: Propose or track a new AI Agent Skill for this library
+title: "[Skill]: "
+labels: ["enhancement", "skill"]
+body:
+  - type: input
+    id: skill-name
+    attributes:
+      label: Proposed Skill Name
+      description: Lowercase alphanumeric and single hyphens only (e.g., `pr-reviewer`).
+      placeholder: my-new-skill
+    validations:
+      required: true
+  - type: textarea
+    id: purpose
+    attributes:
+      label: What should this skill do and when should it trigger?
+      description: Describe the target workflow and realistic user prompts that should activate it.
+    validations:
+      required: true
+  - type: textarea
+    id: resources
+    attributes:
+      label: Bundled Scripts or References
+      description: Will this skill need helper scripts (`scripts/`) or reference docs (`references/`)?
+    validations:
+      required: false

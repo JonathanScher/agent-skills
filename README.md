@@ -1,0 +1,97 @@
+# Agent Skills
+
+[![Validate Skills](https://github.com/JonathanScher/agent-skills/actions/workflows/validate-skills.yml/badge.svg)](https://github.com/JonathanScher/agent-skills/actions/workflows/validate-skills.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Spec: agentskills.io](https://img.shields.io/badge/Spec-agentskills.io-informational)](https://agentskills.io/specification)
+
+A curated, standards-compliant library of reusable **AI Agent Skills** built on the [Agent Skills open specification](https://agentskills.io/specification), tailored first-class for **Gemini** (Gemini CLI & Google Antigravity) and portable across compatible coding agents.
+
+---
+
+## Skills Catalog
+
+<!-- SKILLS-CATALOG:START -->
+_No skills published yet. Add your first skill with `python3 scripts/new_skill.py <skill-name>` and run `python3 scripts/generate_catalog.py`._
+<!-- SKILLS-CATALOG:END -->
+
+---
+
+## Installation
+
+### Gemini CLI (Recommended)
+
+Install the skills collection or a specific skill from this repository:
+
+```bash
+# Install all skills at user scope (~/.gemini/skills/)
+gemini skills install https://github.com/JonathanScher/agent-skills.git --path skills
+
+# Install a single skill into the current workspace (.gemini/skills/)
+gemini skills install https://github.com/JonathanScher/agent-skills.git --path skills/<skill-name> --scope workspace
+```
+
+Verify installation inside Gemini CLI:
+
+```text
+/skills list
+```
+
+### Cross-Agent CLI (`npx skills`)
+
+If you use the cross-agent `skills` CLI across Gemini CLI, Cursor, Claude Code, or Codex:
+
+```bash
+# List available skills in this repository
+npx skills add JonathanScher/agent-skills --list
+
+# Install a specific skill for Gemini CLI
+npx skills add JonathanScher/agent-skills --skill <skill-name> --agent gemini-cli
+```
+
+### Manual Installation
+
+Copy any `skills/<skill-name>/` directory into:
+- **User scope** (all projects): `~/.gemini/skills/<skill-name>/`
+- **Project scope** (current repo): `.gemini/skills/<skill-name>/`
+
+---
+
+## Authoring New Skills
+
+1. **Scaffold a new skill:**
+   ```bash
+   python3 scripts/new_skill.py my-skill \
+     --description "What this skill does and when Gemini should activate it." \
+     --with-scripts \
+     --with-references
+   ```
+2. **Edit `skills/my-skill/SKILL.md`** following the [Authoring Guide](docs/authoring-guide.md) and [AGENTS.md](AGENTS.md).
+3. **Link and test locally in Gemini CLI:**
+   ```bash
+   gemini skills link ./skills/my-skill
+   ```
+4. **Validate and update this catalog:**
+   ```bash
+   python3 scripts/validate_skills.py --include-templates
+   python3 scripts/generate_catalog.py
+   python3 -m unittest discover -s tests -v
+   ```
+
+---
+
+## Repository Structure
+
+```text
+.
+├── .github/                  # CI validation workflow, PR & Issue templates
+├── docs/                     # Authoring & progressive disclosure guide
+├── scripts/                  # Zero-dependency skill scaffolding, validation & catalog sync
+├── skills/                   # Installable skills (skills/<skill-name>/SKILL.md)
+├── templates/                # Reference template for new skills
+├── tests/                    # Automated unit tests for repository tooling
+├── AGENTS.md                 # Conventions for AI agents working in this repo
+├── GEMINI.md                 # Persistent Gemini context (@AGENTS.md)
+├── CONTRIBUTING.md           # Contributor workflow
+├── SECURITY.md               # Security & trust guidelines
+└── LICENSE                   # MIT License
+```
