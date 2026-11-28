@@ -11,7 +11,9 @@ A curated, standards-compliant library of reusable **AI Agent Skills** built on 
 ## Skills Catalog
 
 <!-- SKILLS-CATALOG:START -->
-_No skills published yet. Add your first skill with `python3 scripts/new_skill.py <skill-name>` and run `python3 scripts/generate_catalog.py`._
+| Skill | Description | Bundled |
+| :--- | :--- | :--- |
+| [`skill-compiler`](skills/skill-compiler/SKILL.md) | Compiles a recurring workflow or business need into a modular agent skill (core instructions, external reference files, and an eval suite). Use when creating, refactoring, structuring, or auditing an agent skill. Do NOT trigger for one-off prompts, prompt-engineering theory questions, or executing an existing skill. | `references/` |
 <!-- SKILLS-CATALOG:END -->
 
 ---

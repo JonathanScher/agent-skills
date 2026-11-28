@@ -45,6 +45,8 @@ agent-skills/
    - Never include hardcoded secrets, tokens, or private endpoints.
    - Treat `scripts/` as production code: validate inputs, avoid shell injection, and document required tools/permissions.
 
+> **Tip:** When compiling a recurring workflow into a new skill or auditing an existing one, use [`skills/skill-compiler/SKILL.md`](skills/skill-compiler/SKILL.md).
+
 ## Required Verification Before Committing
 
 Run these commands from the repository root after any change:
