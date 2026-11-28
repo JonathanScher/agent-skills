@@ -13,6 +13,7 @@ A curated, standards-compliant library of reusable **AI Agent Skills** built on 
 <!-- SKILLS-CATALOG:START -->
 | Skill | Description | Bundled |
 | :--- | :--- | :--- |
+| [`food-intake-logger`](skills/food-intake-logger/SKILL.md) | Log consumed meals, snacks, batch-cooked portions, and nutrition labels from photos or text into a two-tab Google Sheet ("Food Log" and "Staples"), look up saved staples, or correct rows logged earlier in the current day. Do NOT trigger for general nutrition or macro advice, recipe ideation or cooking instructions for unconsumed food, meal planning, grocery list generation, or body-weight tracking. | `scripts/`, `references/` |
 | [`skill-compiler`](skills/skill-compiler/SKILL.md) | Compiles a recurring workflow or business need into a modular agent skill (core instructions, external reference files, and an eval suite). Use when creating, refactoring, structuring, or auditing an agent skill. Do NOT trigger for one-off prompts, prompt-engineering theory questions, or executing an existing skill. | `references/` |
 <!-- SKILLS-CATALOG:END -->
 
