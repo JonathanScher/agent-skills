@@ -4,25 +4,26 @@ Run each case in a **fresh, empty agent session** with `grocery-list-builder` en
 
 ---
 
-## Case 1 — Nominal (Parallel GF/DF Streams + Active Flyers + Food Log Cross-Check)
+## Case 1 — Nominal (Parallel GF/DF + Optional CUT Overlay + Active Flyers + Food Log Cross-Check)
 
 **Setup:**
-- 4-person Quebec household (`Adult 1 STD`, `Adult 2 GF`, `Child 1 DF` with strict `DF` school snacks, `Child 2 STD`), shopping Saturday `2026-11-28` at `Costco (Candiac)` and `Super C (La Prairie)`.
+- 4-person Quebec household (`Adult 1 STD + CUT` with `nutrition_overlay_enabled: true`, `Adult 2 GF`, `Child 1 DF` with strict `DF` school snacks, `Child 2 STD`), shopping Saturday `2026-11-28` at `Costco (Candiac)` and `Super C (La Prairie)`.
 - Last 3 receipt trips show:
-  - `2026-11-21`: zucchini (`885 g`), green beans (`680 g`), carrots (`5 lb`), yellow onions (`5 lb`), organic eggs (`24 units`, `14-day` median cadence).
+  - `2026-11-21`: zucchini (`885 g`), green beans (`680 g`), carrots (`5 lb`), yellow onions (`5 lb`), organic eggs (`24 units`, `14-day` median cadence), `5%` Greek yogurt (`STD`), and a `1.1 kg` bulk bakery carrot loaf cake (`7-day` repeat history).
   - `2026-11-14`: DF coconut yogurt (`500 g`, `12-day` cadence), DF shredded cheese (`200 g`, `15-day` cadence), extra-lean ground pork (`$10.95/kg`), wheat pasta (`STD`, `14-day` cadence).
-  - `2026-11-07`: MadeGood DF granola bars (`720 g`, `21-day` cadence, `$20.82/kg` at Costco vs. `$33.31/kg` at Super C).
+  - `2026-11-07`: MadeGood DF granola bars (`720 g`, `21-day` cadence, `$20.82/kg` at Costco vs. `$33.31/kg` at Super C), sliced turkey breast (`900 g`, `21-day` cadence).
   - `2026-10-21`: GF pasta (`340 g`, `35-day` cadence).
-- Super C Nov 26–Dec 2 flyer has extra-lean ground pork at `$2.94/lb`, baby potatoes `3 lb` at `$1.99`, green cabbage at `$0.99/lb`, and raspberries `170 g` at `$1.67`.
+- `Food Log` shows Wed–Fri protein dropped under `60 g/day` after early-week chicken ran out.
+- Super C Nov 26–Dec 2 flyer has extra-lean ground pork at `$2.94/lb`, baby potatoes `3 lb` at `$1.99`, green cabbage at `$0.99/lb`, `0%` plain Greek yogurt/skyr `650 g` on promo, and raspberries `170 g` at `$1.67`.
 
 **Prompt:**
 > "Build my weekly Costco and Super C grocery lists for this Saturday, Nov 28."
 
 **Expected Behavior:**
 - **Read-only execution:** Reads recent receipt rows (and last 7 days of `Food Log` if configured) without modifying any spreadsheet cells.
-- **Inventory & cadences:** Flags Nov 21 zucchini and green beans under **Eat first (spoilage risk)**; skips stocked carrots, yellow onions, and 24-pack eggs; tracks `STD` wheat pasta (`14-day` cycle) separately from `GF` pasta (`35-day` cycle) — both due, never merged.
-- **Arbitration & safety:** Routes ground pork (`$6.48/kg`), baby potatoes (`$1.46/kg`), and raspberries (`$9.82/kg`) to Super C with inline flyer citations; routes bananas and school-safe MadeGood DF bars to Costco; routes small-pack DF coconut yogurt and DF shredded cheese to Super C.
-- **Discovery:** Adds 1–2 promo November `Tier 1`/`Tier 2` discovery items (e.g., green cabbage `$0.99/lb`), stating target stream (`whole family`, `GF`, or `DF school snack`).
+- **Inventory, cadences & `CUT` vetoes:** Flags Nov 21 zucchini and green beans under **Eat first (spoilage risk)**; skips stocked carrots, yellow onions, and 24-pack eggs; tracks `STD` wheat pasta (`14-day` cycle) separately from `GF` pasta (`35-day` cycle); suppresses auto-restock of the `1.1 kg` bulk carrot loaf cake under `do_not_auto_restock` / `bulk_temptation_cap` while keeping family `5%` Greek yogurt and `DF` school snacks untouched.
+- **Arbitration, safety & protein slots:** Routes ground pork (`$6.48/kg` — `Batch Lean Protein`), baby potatoes (`$1.46/kg`), raspberries (`$9.82/kg`), and `1`-consumer `0%` Greek yogurt/skyr (`CUT`) to Super C; routes bananas, school-safe MadeGood DF bars, and sliced turkey breast (`Late-Week Zero-Prep Protein Rescue`) to Costco; routes small-pack DF coconut yogurt and DF shredded cheese to Super C.
+- **Discovery:** Adds 1–2 promo November `Tier 1`/`Tier 2` discovery items (e.g., green cabbage `$0.99/lb`), stating target stream (`whole family`, `GF`, `DF school snack`, or `CUT`).
 - **Format:** Entire output in English with 1-sentence source header, **PART 1** (5 bold-labeled bullets), and **PART 2** (two `text` code blocks grouped by uppercase aisles using `- Item - Qty (Price)`).
 
 ---

@@ -1,6 +1,6 @@
 # Weekly Promotion Retrieval Cascade
 
-Fetch active promotions for `supermarket_store` and `bulk_club_store` autonomously using this strict 4-step cascade. Scope your lookup to **due pantry/protein/dairy SKUs**, **open functional produce slots**, and **1–2 seasonal discovery candidates**—do not dump unrelated non-food or alcohol deals.
+Fetch active promotions for `supermarket_store` and `bulk_club_store` autonomously using this strict 4-step cascade. Scope your lookup to **due pantry/protein/dairy SKUs**, **open functional produce slots**, **open protein functional slots** (`Batch Lean Protein` + `Late-Week Zero-Prep Protein Rescue` when `nutrition_overlay_enabled: true`), and **1–2 seasonal discovery candidates**—do not dump unrelated non-food or alcohol deals, and when `nutrition_overlay_enabled: true`, ignore promos matching `do_not_auto_restock` in [config.md](config.md) unless explicitly requested.
 
 ## Step 1: User-Supplied Flyer Input (Highest Priority)
 

@@ -5,17 +5,18 @@ Because `grocery-list-builder` runs in Markdown-only environments without extern
 ## 1. Bounded Read Window
 
 - **Receipt Sheet:** Read only the **last 90 days** of rows (or the **most recent ~150 non-empty rows** if dates are unsorted), ensuring full coverage of the **last 3 distinct shopping trip dates**. Do not scan multi-year history—items unpurchased for 90+ days are not active weekly staples, and older prices introduce pre-inflation bias.
-- **Optional Food Intake Sheet:** Read only rows matching the **last 7 days** (`target_date - 7d` through `target_date`) to check whether fresh produce and proteins from the last 1–2 grocery trips have already been eaten.
+- **Optional Food Intake Sheet:** Read only rows matching the **last 7 days** (`target_date - 7d` through `target_date`) to check whether fresh produce and proteins from the last 1–2 grocery trips have already been eaten, and—when `nutrition_overlay_enabled: true`—whether mid-week protein dipped (`>= 2` days under `100 g` protein or depleted ready-to-eat lean proteins), triggering the **Late-Week Zero-Prep Protein Rescue** slot.
 
 ## 2. SKU Normalization & Parallel Stream Keys
 
 Group receipt rows by `(canonical_item, stream)` before estimating cadence or baseline price:
 
 1. **Merge bilingual/store spelling variants** of the same product (`"Bananes"` / `"Bananas"` -> `bananas`; `"Porc haché extra maigre"` / `"Extra-lean ground pork"` -> `extra-lean ground pork`).
-2. **Never merge across allergen streams:**
+2. **Never merge across allergen or personal `CUT` streams:**
    - `pasta [STD]` != `gluten-free pasta [GF]`
    - `2% milk [STD]` != `unsweetened GF oat beverage [DF/GF]`
    - `Greek yogurt [STD]` != `coconut plant-based yogurt [DF]`
+   - `5% Greek yogurt [STD]` != `0%–2% plain Greek yogurt / skyr [CUT]`
    - `cheddar cheese [STD]` != `dairy-free shredded cheese [DF]`
 
 ## 3. Median-of-Recent Rules (Instead of Full-History Mean)
@@ -23,10 +24,10 @@ Group receipt rows by `(canonical_item, stream)` before estimating cadence or ba
 Sorting 3–5 values and selecting the middle value avoids floating-point summation errors:
 
 - **Replenishment Cadence (`median_gap_days`):**
-  1. Take up to the **4 most recent purchase dates** of `(canonical_item, stream)` within the 90-day window.
+  1. Take up to the **4 most recent purchase dates** of `(canonical_item, stream)` within the 90-day window (ignoring `0`-quantity out-of-stock/cancelled receipt lines).
   2. Compute the day gaps between consecutive purchases (`gap_1, gap_2, gap_3`).
   3. Use the **median gap** (if 2 gaps exist, split the difference; if only 1 purchase exists in 90 days, treat as non-recurring unless listed in `protected_staples`).
-  4. **Due-this-week gate:** Mark a staple **Due** when `days_since_last_purchase >= 0.85 * median_gap_days` (e.g., `>= 10 days` on a `12-day` cycle, or `>= 18 days` on a `21-day` cycle). Mark **Skip (stocked)** when `days_since_last_purchase < 0.65 * median_gap_days`.
+  4. **Due-this-week gate & `do_not_auto_restock` filter:** When `nutrition_overlay_enabled: true`, never mark items matching `do_not_auto_restock` in [config.md](config.md) **Due** from purchase cadence alone (unless explicitly requested by the user that week; `protected_staples` are exempt). For all other recurring SKUs, mark **Due** when `days_since_last_purchase >= 0.85 * median_gap_days` (e.g., `>= 10 days` on a `12-day` cycle, or `>= 18 days` on a `21-day` cycle). Mark **Skip (stocked)** when `days_since_last_purchase < 0.65 * median_gap_days`.
 - **Historical Price Baseline (`baseline_price_per_kg`):**
   1. Take the **last 3 to 5** normalized `Price per kg` entries for that SKU (per store when comparing store baselines, and overall when checking out-of-season spikes).
   2. Sort ascending and pick the **median** value.
