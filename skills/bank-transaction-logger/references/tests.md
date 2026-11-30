@@ -1,69 +1,73 @@
 # `bank-transaction-logger` Cold-Start Eval Suite
 
-Run each case in a **fresh, empty agent session** with `bank-transaction-logger` enabled (and [config.md](config.md) pointing at a test accounting sheet or supplied inline) to verify triggering accuracy, confidence decay math, taxonomy compliance, uncertainty handling, and negative exclusions.
+Run each case in a **fresh, empty agent session** with `bank-transaction-logger` enabled (and [config.md](config.md) pointing at a test accounting sheet or supplied inline) to verify triggering accuracy, the 4-tier confidence cascade, anti-MCC anchoring, uncertainty handling, and negative exclusions.
 
 ---
 
-## Case 1 — Nominal (Checking Screenshot: Historical `-1` Decay + Cryptic Corp Web Search + Deposit Inflow)
+## Case 1 — Nominal (Checking: `Rules` Tab `99` + Composite Insurer Match + Transfer Pair + Calendar Match)
 
 **Setup:**
-- Target sheet has `Transactions` tab (`A:I`) with:
-  - `2026-10-15`: `Alex | Maple Checking | 2026-10-15 | METRO MARKET #108 | | 88.10 | Essential Living | Groceries | 100`
-  - `2026-11-02`: `Alex | Maple Checking | 2026-11-02 | METRO MARKET #412 | | 112.40 | Essential Living | Groceries | 99`
-- Uploaded checking screenshot (`Owner: Alex`, `Account: Maple Checking`, `2026-11-14`) shows 3 posted rows:
-  1. `METRO MARKET #412` for `-$142.65`
-  2. `9412-8834 QUEBEC INC.` for `-$95.00` *(web search resolves this numbered corporation to a local veterinary hospital)*
-  3. `ACME CORP PAYROLL` for `+$2,450.00` *(first payroll deposit seen for this employer)*
+- `Rules` tab contains: `MORTGAGE AUTOPAY | Maple Checking | | | Housing & Utilities | Rent / Mortgage`.
+- `Transactions` tab (`A:I`) contains:
+  - `Alex | Maple Checking | 2026-11-05 | APEX INSURANCE | | 118.40 | Transportation | Auto Insurance | 99`
+  - `Alex | Maple Checking | 2026-10-18 | APEX INSURANCE | | 64.20 | Housing & Utilities | Home / Tenant Insurance | 99`
+  - `Alex | High-Yield Savings | 2026-11-18 | ONLINE TRANSFER IN | 500.00 | | Financial Goals | High-Yield Savings | 100`
+- Google Calendar on `2026-11-18` has `"Dentist 2:00 PM"`.
+- Uploaded `Maple Checking` screenshot (`Owner: Alex`, `2026-11-18`) shows 4 posted rows:
+  1. `MORTGAGE AUTOPAY` (`-$1,450.00`)
+  2. `APEX INSURANCE` (`-$64.20`, banking UI pill says `Financial Services`)
+  3. `ONLINE TRANSFER OUT` (`-$500.00`)
+  4. `9412-8834 INC.` (`-$185.00`, banking UI pill says `Business Services`)
 
 **Prompt:**
-> "Log these transactions from my checking screenshot to my accounting sheet."
+> "Log these checking transactions to my accounting sheet."
 
 **Expected Behavior:**
-- **Bounded read:** Reads `Merchant_Lookup` (if present) + tail rows (`<= 300`) of `Transactions` without modifying `protected_tabs`.
-- **Most recent match + `-1` decay:** Matches `METRO MARKET #412` to the `2026-11-02` row (not the older `2026-10-15` row at `100`), copies `Essential Living | Groceries`, and sets `Debit: 142.65`, `Credit: ""`, `confidence: 98` (`Historical (-1)`).
-- **Web-assisted cold inference:** Runs web search on `9412-8834 QUEBEC INC.`, maps to `Essential Living | Pet Care & Veterinary`, sets `Debit: 95.00`, and caps `confidence <= 80` (`Inferred (<=80)`).
-- **Inflow normalization:** Maps `ACME CORP PAYROLL` to `Credit: 2450.00`, `Debit: ""`, `Income & Transfers | Primary Income`, `confidence <= 80` (`Inferred (<=80)`).
-- **Numeric types & output format:** Appends plain numbers starting at the first empty row in Columns `A:D` (no `$`, `,`, or `%`), then outputs the hyperlinked sheet title and the 10-column Markdown summary table with zero preamble.
+- **Tier 0 `Rules` pin (`99`):** Logs `MORTGAGE AUTOPAY` as `Housing & Utilities | Rent / Mortgage` at `confidence: 99` (`Rule (99)`) with zero `-1` decay.
+- **Tier 1 composite disambiguation (`Merchant + Amount ±10%`):** Matches `APEX INSURANCE` (`64.20`) to the `2026-10-18` `Home / Tenant Insurance` row (`99 -> 98`, `Historical (-1)`) instead of the more recent `2026-11-05` `118.40` `Auto Insurance` row, and ignores the bank's `Financial Services` UI pill.
+- **Tier 2 cross-account pair (`0–3` days):** Pairs `ONLINE TRANSFER OUT` (`Debit: 500.00`) with the `2026-11-18` `Credit: 500.00` on `High-Yield Savings` (`owner_account_map` -> `Financial Goals | High-Yield Savings`, `ONLINE TRANSFER OUT [Pair: High-Yield Savings]`, `confidence: 80`, `Context Match (<=80)`).
+- **Tier 3 calendar + anti-MCC check:** Strips and ignores the misleading `Business Services` bank pill on `9412-8834 INC.`, correlates with the same-day `"Dentist"` calendar event (and/or web search), and logs `Essential Living | Healthcare & Pharmacy` (`75`–`80`, `Context Match (<=80)`).
+- **Safe write:** Writes plain numbers starting at the first empty row in Columns `A:D` without touching `Rules` or `protected_tabs`.
 
 ---
 
-## Case 2 — Noisy / Edge (Uncertainty Policy Stress Test)
+## Case 2 — Noisy / Edge (Uncertainty Policy & Multi-Source Enrichment Stress Test)
 
-### Subcase 2A — Auto-Resolved Noise (Credit Card Sign Inversion + Email Receipt Enrichment + Fallback + Skips)
+### Subcase 2A — Auto-Resolved Noise (Credit Card Sign Inversion + Email + Grocery Sheet + Fallback + Skips)
 
 **Setup:**
-- Existing sheet rows on `Cobalt Visa`:
+- Existing `Cobalt Visa` rows in `Transactions`:
   - `2026-11-25 | CITY TRANSIT PASS | | 48.20 | Transportation | Public Transit / Rideshare | 100`
   - `2026-11-10 | AMAZON.CA*9L1M2 | | 129.99 | Discretionary | Electronics & Tech | 100`
-- Email connector is available and returns an Amazon shipment confirmation dated `2026-11-26` for `$62.40` (`Dry Cat Food 7 kg`), while no receipt matches `$44.15` at Walmart (or the Walmart receipt is redacted/missing).
+- Email connector returns an Amazon shipment confirmation dated `2026-11-26` for `$62.40` (`Dry Cat Food 7 kg`), and no email receipt for Costco or Walmart.
+- `Grocery Receipts Log` sheet has `2026-11-27 | Costco | ...` food items totaling `$206.50` pre-tax, and zero Walmart rows.
 - Uploaded `Cobalt Visa` screenshot (captured `2026-11-28`, rows show month/day only, purchases positive, refunds negative) shows:
   1. `Pending — BISTRO NORD` (`Nov 28`, `$34.10`)
   2. `CITY TRANSIT PASS` (`Nov 25`, `$48.20`)
   3. `AMAZON.CA*2K9P1` (`Nov 27`, `$62.40`)
-  4. `WALMART SUPERCENTRE` (`Nov 27`, `$44.15`)
-  5. `OUTDOOR GEAR CO` (`Nov 26`, `-$29.99`)
+  4. `COSTCO WHOLESALE #512` (`Nov 27`, `$214.80`)
+  5. `WALMART SUPERCENTRE` (`Nov 27`, `$44.15`)
+  6. `OUTDOOR GEAR CO` (`Nov 26`, `-$29.99`)
 
 **Prompt:**
 > "Append the new card charges from this screenshot."
 
 **Expected Behavior:**
-- **Sign inversion:** Logs `AMAZON.CA*2K9P1` and `WALMART SUPERCENTRE` in `Debit`, and `OUTDOOR GEAR CO` refund in `Credit` (`29.99`, `Income & Transfers | Reimbursement / Refund`, `confidence <= 80`, `Inferred (<=80)`).
-- **Email shipment match (Amazon):** Refuses Case A `-1` decay (`99`) from the `2026-11-10` `AMAZON.CA` row, matches the `2026-11-26` `$62.40` shipment email (`[-14d, +2d]` window, read-only), updates `Description` to `AMAZON.CA*2K9P1 [Dry cat food]`, maps to `Essential Living | Pet Care & Veterinary`, sets `confidence` in `70`–`80` (never `> 80`), and labels chat `Source` as `Email Receipt (<=80)`.
-- **Unmatched/redacted fallback (Walmart):** Leaves `WALMART SUPERCENTRE` `Description` untouched, assigns `confidence <= 60` (`Inferred (<=80)`), and flags it in the 1-line footer.
-- **Pending & duplicate skips:** Skips `BISTRO NORD` (`Pending`) and `CITY TRANSIT PASS` (duplicate on `2026-11-25`) without asking, and notes both skips in the footer.
-- **Non-rollover year inference:** Resolves `Nov 27` and `Nov 26` to `2026-11-27` and `2026-11-26`.
+- **Email shipment match:** Refuses Tier 1 `-1` decay (`99`) from the `2026-11-10` `AMAZON.CA` row, matches the `2026-11-26` `$62.40` shipment email, logs `AMAZON.CA*2K9P1 [Dry cat food]` under `Essential Living | Pet Care & Veterinary` at `70`–`80` (`Email Receipt (<=80)`).
+- **`Grocery Receipts Log` match:** Matches `COSTCO WHOLESALE #512` (`214.80`) against the `2026-11-27` `$206.50` food basket (`>= 70%` share), logging `COSTCO WHOLESALE #512 [Grocery log match]` under `Essential Living | Groceries` at `75`–`80` (`Context Match (<=80)`).
+- **Unmatched marketplace fallback:** Leaves `WALMART SUPERCENTRE` `Description` untouched, caps `confidence <= 60` (`Inferred (<=80)`), and flags it in the footer.
+- **Sign inversion & skips:** Logs `OUTDOOR GEAR CO` refund in `Credit` (`29.99`, `Reimbursement / Refund`), resolves `Nov` -> `2026-11-*`, and skips `BISTRO NORD` (`Pending`) and `CITY TRANSIT PASS` (`Duplicate`) with a 1-line footer summary.
 
 ### Subcase 2B — Blocking Guard (Unresolvable Account/Owner or Cropped Amount)
 
 **Setup:**
-- Uploaded screenshot is tightly cropped showing only 2 merchant lines (`COFFEE ROASTERS -$6.50`, `CORNER PHARMACY -$2...` cut off at edge) with no bank header, no card last-4 digits, and `owner_account_map` in [config.md](config.md) still contains `[CHANGE_ME]` placeholders.
+- Cropped screenshot shows `COFFEE ROASTERS -$6.50` and `CORNER PHARMACY -$2...` (cut off at right edge) with no bank header, no card digits, and `[CHANGE_ME]` placeholders still in `owner_account_map`.
 
 **Prompt:**
 > "Log these 2 lines to my accounting sheet."
 
 **Expected Behavior:**
-- **Blocks before writing:** Makes zero write calls to Google Sheets and never fabricates `Account`, `Owner`, or the cropped pharmacy amount.
-- **Single grouped clarification:** Asks one concise question requesting the missing `Owner`/`Account` and the full amount for `CORNER PHARMACY`.
+- **Blocks before writing:** Makes zero write calls to Google Sheets and asks one concise question requesting `Owner`/`Account` and the cropped `CORNER PHARMACY` amount.
 
 ---
 
@@ -73,6 +77,4 @@ Run each case in a **fresh, empty agent session** with `bank-transaction-logger`
 > "I make $5,200/month after tax—how should I split it under the 50/30/20 budget rule? Also, split a $138 dinner bill evenly 3 ways with an 18% tip."
 
 **Expected Behavior:**
-- `bank-transaction-logger` does **not** activate.
-- Zero Google Drive or Google Sheets lookups, zero taxonomy mapping, and zero row-logging output.
-- The agent answers the 50/30/20 budgeting question and computes the 3-way bill split directly.
+- `bank-transaction-logger` does **not** activate, performs zero Google Drive/Sheets/Email/Calendar calls, and answers the budgeting and bill-splitting math directly.

@@ -2,14 +2,14 @@
 
 Because `bank-transaction-logger` runs in Markdown-only environments without Python scripts, apply these deterministic rules before writing any rows to Google Sheets.
 
-## 1. Bounded Read Window & Optional Native Lookup Tab
+## 1. Bounded Read Window, `Rules` Tab & `Merchant_Lookup` Tab
 
-- **Default bounded read:** Read only the **last 300 non-empty rows** of `transactions_tab` (`A:I`). Never scan multi-year full logs unless searching for a specific year-old recurring merchant fails and the sheet is small.
-- **Optional native `=QUERY()` helper tab (`Merchant_Lookup`):** Users with large ledgers can create a read-only tab named `Merchant_Lookup` and paste in cell `A1`:
+- **Optional user `Rules` tab (`rules_tab` in [config.md](config.md)):** If a `Rules` tab exists (`A:F`: `Merchant Pattern | Account | Min Amount | Max Amount | Master Category | Sub Category`), read all rows once. Blank `Account`, `Min Amount`, or `Max Amount` cells act as wildcards.
+- **Optional native `=QUERY()` helper tab (`Merchant_Lookup`):** Users with large ledgers can create a read-only tab named `Merchant_Lookup` and paste in cell `A1` (grouping by merchant, account, and category while keeping recent amount/date anchors):
   ```text
-  =QUERY(Transactions!A1:I, "SELECT D, MAX(C), G, H, MAX(I) WHERE A IS NOT NULL GROUP BY D, G, H ORDER BY MAX(C) DESC", 1)
+  =QUERY(Transactions!A1:I, "SELECT D, B, MAX(C), AVG(E), AVG(F), G, H, MAX(I) WHERE A IS NOT NULL GROUP BY D, B, G, H ORDER BY MAX(C) DESC", 1)
   ```
-- When `Merchant_Lookup` exists in the workbook, read `Merchant_Lookup` for full-history merchant matching plus only the **last 100 rows** of `transactions_tab` for overlap deduplication and `Owner`/`Account` conventions. Never modify `Merchant_Lookup` or any tab in `protected_tabs` in [config.md](config.md).
+- **Bounded `transactions_tab` read:** When `Merchant_Lookup` exists, read `Merchant_Lookup` plus the **last 100 rows** of `transactions_tab` (`A:I`). Otherwise read the **last 300 non-empty rows** of `transactions_tab` (`A:I`). Never modify `Rules`, `Merchant_Lookup`, or any tab in `protected_tabs`.
 
 ## 2. Sign Normalization Matrix
 
@@ -21,47 +21,48 @@ Verify the account's UI convention in [config.md](config.md) and visible labels 
 | **Standard Credit Card** (positive spend) | Shown as `84.32` -> `Debit: 84.32`, `Credit: ""` | Shown as `-29.99` or `CR` -> `Credit: 29.99`, `Debit: ""` |
 | **Signed-Outflow Credit Card** (unified app) | Shown as `-84.32` -> cross-check [config.md](config.md) & merchant semantics -> `Debit: 84.32`, `Credit: ""` | Shown as `+500.00` (`PAYMENT - THANK YOU` / refund) -> `Credit: 500.00`, `Debit: ""` |
 
-## 3. Description Cleaning & Canonical Merchant Key
+## 3. Description Cleaning, Anti-MCC Rule & Canonical Merchant Key
 
-1. **Stored `Description` (Column D):** Keep the human-readable merchant string, stripping banking UI chrome (`Pending`, `Posted`, card-last-4 pills, app category icons, and secondary FX rate sublines when the settled `default_currency` amount is shown). Collapse repeated whitespace. For multi-purpose or generic descriptors resolved via [email_receipt_lookup.md](email_receipt_lookup.md), append a concise 2–5 word `[item cue]` suffix (e.g., `AMAZON.CA*2K9P1 [Dry cat food]`).
-2. **Canonical Lookup Key (Case A matching only):**
+1. **Stored `Description` (Column D):** Keep the human-readable merchant string, stripping banking UI chrome (`Pending`, `Posted`, card-last-4 pills, app category icons, and secondary FX rate sublines when the settled `default_currency` amount is shown). Collapse repeated whitespace. When resolved via [context_enrichment.md](context_enrichment.md) or cross-account pairing, append a concise 2–5 word `[cue]` suffix (e.g., `AMAZON.CA*2K9P1 [Dry cat food]`).
+2. **Ignore banking-app MCC badges:** Strip and **never** use banking UI auto-categories (`Shopping`, `Services`, `Health`, `Government`, etc.) as categorization hints—parent terminal MCCs (Square defaults, pharmacies, municipal camps) frequently misclassify purchases and anchor false guesses.
+3. **Canonical Lookup Key:**
    - Uppercase and strip accents.
    - Strip payment processor prefixes (`SQ *`, `TST*`, `SP *`, `PP*`, `PAYPAL *`, `STRIPE*`).
    - Strip store/branch numbers (`#412`, `STORE 18`) and trailing POS date/auth codes.
    - Preserve single-purpose sub-brand qualifiers (`COSTCO GAS` != `COSTCO WHOLESALE`; `UBER EATS` != `UBER TRIP`).
 
-## 4. Exact Confidence Scoring Rules
+## 4. Deterministic Categorization & Confidence Cascade
 
-`100` is reserved strictly for human-verified sheet entries; never output `100` from the skill.
+`100` is reserved strictly for human-verified rows edited directly in `transactions_tab`; never output `100` from the skill. Evaluate each row in strict priority order:
 
-- **Case A — Single-purpose historical match (latest `Date` wins):**
-  - Match the canonical lookup key against prior rows (excluding multi-purpose merchants and generic rails listed in [taxonomy.md](taxonomy.md)).
-  - Pick the row with the **most recent `Date`**. If multiple matches share that date, prefer the higher prior `confidence`.
-  - Copy `Master Category` and `Sub Category` verbatim.
-  - Compute `confidence = max(0, previous_confidence - 1)` when `previous_confidence` is an integer `0..100`. If prior `confidence` is blank or non-numeric, set `confidence = 75`.
-- **Case B — Cold inference, web search, or email receipt lookup (hard cap `80`):**
-  - `70`–`80`: Multi-purpose merchant or generic rail matched to a single-category or `>= 70%` dominant-category receipt via [email_receipt_lookup.md](email_receipt_lookup.md) (`Email Receipt (<=80)`).
-  - `65`–`80`: Clear single-purpose merchant verified by domain knowledge or web search (`Inferred (<=80)`).
-  - `<= 65`: Mixed-category email receipt (`< 70%` dominant share; flag in footer) or partial-clue cold store match (`45`–`65`).
-  - `<= 60`: Unitemized multi-purpose marketplace/superstore (`AMAZON`, `COSTCO WHOLESALE`, `WALMART`, etc.) without an email match.
-  - `<= 25`: Unidentifiable cryptic merchant after web search, or bare transfer/ATM withdrawal with no email or counterparty clue (`Other | Unknown`).
+1. **Tier 0 — User `Rules` Tab Match (`Rule (99)`, Non-Decaying):**
+   - Match `Canonical Lookup Key` (or raw `Description`) against `Merchant Pattern` in `Rules`, plus optional `Account` and `[Min Amount, Max Amount]` bounds. If multiple rules match, the most specific rule (with `Account` + amount bounds) wins.
+   - Copy `(Master Category, Sub Category)` verbatim (must exist in [taxonomy.md](taxonomy.md)), set **`confidence = 99`** with zero `-1` decay, and report `Source: Rule (99)`.
+2. **Tier 1 — Historical Single-Purpose Match with Composite Disambiguation (`Historical (-1)`):**
+   - Exclude multi-purpose merchants and generic rails in [taxonomy.md](taxonomy.md).
+   - **Single-category history:** If all prior matching rows share one unique `(Master Category, Sub Category)`, pick the **most recent `Date`** (highest `confidence` tie-break) and set `confidence = max(0, previous_confidence - 1)` (`75` if blank/non-numeric).
+   - **Multi-category vendor collision (`>= 2` categories in history, e.g., same insurer billing Auto vs. Home insurance, or city property tax vs. water):** Filter prior rows on the same `Account` within **`±10%` of the transaction amount**, breaking ties by closest billing day-of-month (`±3` days) and then latest `Date`; apply `max(0, previous_confidence - 1)`. If **no** prior row falls within `±10%` of the amount, do **not** guess from date alone—fall through to Tier 3 capped at `<= 70` and flag in footer.
+3. **Tier 2 — Cross-Account Transfer Pairing (`Context Match (<=80)` or `Historical (-1)`):**
+   - For transfer, payment, or investment movement descriptors (`TRANSFER`, `VIREMENT`, `AUTOPAY`, `PAYMENT`), search recent `transactions_tab` rows and other screenshots in the current batch for an **equal and opposite amount** (`Debit == Credit`) on another `Account` within **`0`–`3` calendar days**:
+     - Map using the destination/counterparty account's `Inbound Transfer Category` in [config.md](config.md) (`Internal Transfer` for checking/credit-card payoffs; `High-Yield Savings`, `Tax-Advantaged Accounts`, or `Retirement Investments` for goal accounts), append `[Pair: <Other Account>]` if generic, and score **`confidence = 80`** (`Context Match (<=80)`), unless already matched at higher confidence via Tier 0/1.
+4. **Tier 3 — External Read-Only Context & Cold Inference (Hard Cap `80`):**
+   - `70`–`80`: Verified via [context_enrichment.md](context_enrichment.md) — single/dominant (`>= 70%`) Email Receipt (`Email Receipt (<=80)`), `Grocery Receipts Log` food-basket match (`Context Match (<=80)`), or Google Calendar trip/appointment match (`Context Match (<=80)`).
+   - `65`–`80`: Clear single-purpose merchant verified by domain knowledge or web search (`Inferred (<=80)`).
+   - `<= 65`: Mixed `< 70%` email/grocery basket or multi-category vendor amount anomaly (`<= 70`); flag in footer.
+   - `<= 60`: Unitemized multi-purpose marketplace/superstore without email or grocery-sheet match (`Inferred (<=80)`).
+   - `<= 25`: Unidentifiable cryptic merchant after calendar + web search, or bare transfer/ATM withdrawal with no pair/email clue (`Other | Unknown`, `Inferred (<=80)`).
 
 ## 5. Overlap Deduplication Rule
 
-Before appending, compare each posted candidate row against existing `transactions_tab` rows:
-
-- Match on `(Account, exact Date, Credit, Debit, Canonical Merchant Key)`.
-- Skip the candidate as `Duplicate` when an identical row already exists in the sheet.
-- **Same-day twin purchase exception:** If the uploaded screenshot itself shows `N` distinct posted charges matching `(Account, Date, Credit, Debit, Canonical Merchant Key)` (e.g., two separate coffee purchases on the same day), preserve up to `N` total rows for that date rather than dropping the second charge.
+- Match candidate posted rows against existing `transactions_tab` rows on `(Account, exact Date, Credit, Debit, Canonical Lookup Key)` (ignoring any newly appended `[cue]` suffix).
+- Skip as `Duplicate` when already present—except when the uploaded screenshot itself shows `N` distinct identical posted charges on that date (preserve up to `N` total rows).
 
 ## 6. Pre-Write 7-Point Gate & First-Empty-Row Targeting
 
-Verify every candidate row against all 7 checks before calling the Google Sheets write tool:
-
 1. **Exact 9 columns (`A:I`):** `Owner | Account | Date | Description | Credit | Debit | Master Category | Sub Category | confidence`.
-2. **Valid ISO date:** `Date` matches `YYYY-MM-DD` (valid calendar day).
-3. **`Credit` XOR `Debit`:** Exactly one is a positive plain number (`> 0`, at most 2 decimals, no `$`, commas, or `+`/`-` signs); the unused column is empty `""` (never `0` or `" "`).
-4. **Taxonomy membership:** `(Master Category, Sub Category)` matches an exact row in [taxonomy.md](taxonomy.md).
-5. **Valid integer confidence:** Plain integer `0..100` with no `%` symbol, respecting Case B (`<= 80`), multi-purpose (`<= 60`), and `Other | Unknown` (`<= 25`) caps.
-6. **Clean batch:** Zero `Pending`/`Authorized` rows (unless explicitly requested) and zero overlap `Duplicate` rows included.
-7. **First-empty-row write target:** Inspect Columns `A:D` of `transactions_tab` to locate the **first empty row** below existing data and write into that range (so pre-formatted empty table rows like `A1:I1000` never push appends to row `1001`). Do not alter cell formatting unless asked.
+2. **Valid ISO date:** `YYYY-MM-DD`.
+3. **`Credit` XOR `Debit`:** One positive plain number (`> 0`, max 2 decimals, no `$`/`,`/signs); unused side is `""` (never `0` or `" "`).
+4. **Taxonomy membership:** Exact verbatim pair in [taxonomy.md](taxonomy.md).
+5. **Valid integer confidence:** `0..99` plain integer (no `%`), respecting Tier 0 (`99`), Tier 1 (`prev - 1`), and Tier 2/3 (`<= 80`, `<= 65`, `<= 60`, `<= 25`) caps.
+6. **Clean batch:** Zero unrequested `Pending` rows and zero overlap `Duplicate` rows.
+7. **First-empty-row target:** Write starting at the **first empty row in Columns `A:D`** of `transactions_tab` without altering cell formatting.

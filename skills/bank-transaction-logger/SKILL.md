@@ -3,95 +3,93 @@ name: bank-transaction-logger
 description: >-
   Extract bank and credit card transactions from banking app screenshots,
   statement images, or pasted transaction lines, map each row to a strict
-  two-tier category taxonomy using historical spreadsheet lookups (with -1
-  confidence decay), scoped read-only email receipt matching for generic
-  merchants, or web-assisted inference (capped at 80), and append validated
-  rows to an accounting Google Sheet. Use when asked to log, categorize, or
-  append bank or card transactions into an accounting or budget spreadsheet, or
-  to correct rows logged earlier in the current session. Do NOT trigger for
-  general budgeting or investment advice, historical spending-trend analysis or
-  charts, tax preparation, grocery receipt itemization, or splitting restaurant
-  bills without logging to the accounting sheet.
+  two-tier category taxonomy using a sheet Rules tab (pinned at 99), composite
+  historical lookups (with -1 decay), read-only context matching (cross-account
+  transfers, email receipts, grocery receipt sheet, and calendar), or
+  web-assisted inference (capped at 80), and append validated rows to an
+  accounting Google Sheet. Use when asked to log, categorize, or append bank or
+  card transactions into an accounting spreadsheet, or to correct rows logged in
+  the current session. Do NOT trigger for general budgeting or investment
+  advice, historical spending-trend analysis or charts, tax preparation, grocery
+  receipt itemization, or splitting bills without logging to the sheet.
 license: MIT
 metadata:
   author: JonathanScher
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Bank Transaction Logger
 
-Extract bank and credit card transactions from screenshots or pasted lines, categorize via bounded history decay, scoped email receipt lookup, or web-assisted inference, validate schema bounds, and append numeric rows to Google Sheets.
+Extract posted bank and credit card transactions from screenshots or text, resolve categories through a deterministic 4-tier cascade, validate schema bounds, and append numeric rows to Google Sheets.
 
 ## Configuration & Reference Loading
 
-1. Load [references/config.md](references/config.md). If `spreadsheet_name` and `spreadsheet_id` remain `[CHANGE_ME: ...]` placeholders and the user named no spreadsheet in chat, pause once and ask for the target sheet before writing.
-2. Read [references/taxonomy.md](references/taxonomy.md) for the exact 39 `(Master Category, Sub Category)` pairs, disambiguation rules, and multi-purpose merchant exemptions.
-3. Read [references/validation_and_matching.md](references/validation_and_matching.md) for bounded reads, UI sign normalization, canonical keys, deduplication, and the pre-write gate.
-4. Load [references/email_receipt_lookup.md](references/email_receipt_lookup.md) on demand only when a batch contains exempt multi-purpose merchants or generic payment rails.
+1. Load [references/config.md](references/config.md). If `spreadsheet_name` and `spreadsheet_id` remain `[CHANGE_ME: ...]` placeholders and no sheet was named in chat, pause once and ask before writing.
+2. Read [references/taxonomy.md](references/taxonomy.md) for the 39 `(Master Category, Sub Category)` pairs and multi-purpose exemptions.
+3. Read [references/validation_and_matching.md](references/validation_and_matching.md) for bounded reads, sign normalization, composite matching, transfer pairing, deduplication, and the 7-point gate.
+4. Load [references/context_enrichment.md](references/context_enrichment.md) on demand when rows need read-only Email, `Grocery Receipts Log`, or Calendar disambiguation.
 
 ## Workflow
 
 ### 1. Bounded Sheet Read
 
-Locate the configured workbook via the connected Google Drive/Sheets integration:
-- If `Merchant_Lookup` exists, read `Merchant_Lookup` plus the **last 100 rows** of `transactions_tab` (`A:I`).
-- Otherwise read the **last 300 non-empty rows** of `transactions_tab` (`A:I`).
-- Never modify `Merchant_Lookup` or any tab in `protected_tabs`.
+Via the connected Google Drive/Sheets integration, read:
+- Optional `Rules` tab (`A:F`) if present.
+- `Merchant_Lookup` plus the **last 100 rows** of `transactions_tab` (`A:I`) if `Merchant_Lookup` exists; otherwise the **last 300 non-empty rows** of `transactions_tab` (`A:I`).
+- Never modify `protected_tabs`.
 
 ### 2. Uncertainty, Pending & Deduplication Policy
 
-- **Block and ask one grouped question before writing only when:** `Owner` or `Account` cannot be resolved from the prompt, screenshot, `owner_account_map`, or existing sheet rows; a screenshot omits the year across an ambiguous Dec/Jan boundary; an amount is blurred or cropped; or a foreign-currency charge shows no settled `default_currency` amount.
-- **Auto-resolve & skip by default:**
-  - Exclude `Pending`/`Authorized` rows unless the user explicitly asks to log pending entries.
-  - Exclude overlap duplicates matching `(Account, exact Date, Credit, Debit, Canonical Merchant Key)` unless the screenshot itself shows multiple identical same-day posted charges.
-  - Infer missing non-rollover screenshot years from the current session year.
+- **Block and ask one grouped question before writing only when:** `Owner` or `Account` is unresolvable; a screenshot omits the year across an ambiguous Dec/Jan boundary; an amount is blurred/cropped; or a foreign-currency charge shows no settled `default_currency` amount.
+- **Auto-resolve & skip by default:** Exclude `Pending`/`Authorized` rows unless explicitly requested; exclude overlap duplicates matching `(Account, exact Date, Credit, Debit, Canonical Lookup Key)` unless the screenshot shows multiple identical same-day posted charges; infer non-rollover missing years from the session year.
 
 ### 3. Extract & Normalize Columns (A–I)
 
-Normalize every posted transaction into 9 ordered columns using the sign matrix in [references/validation_and_matching.md](references/validation_and_matching.md):
+Normalize each posted row into 9 ordered columns ([references/validation_and_matching.md](references/validation_and_matching.md)):
 
 1. `Owner`: Account owner name.
 2. `Account`: Bank or card account name.
 3. `Date`: `YYYY-MM-DD`.
-4. `Description`: Cleaned merchant text without `Pending`/`Posted` badges, card digits, or icons; append a concise `[item cue]` when resolved via [references/email_receipt_lookup.md](references/email_receipt_lookup.md).
+4. `Description`: Cleaned merchant text stripped of `Pending`/`Posted` pills, card digits, and **banking-app MCC category badges**; append a concise `[cue]` when resolved via context enrichment or transfer pairing.
 5. `Credit`: Positive plain number for inflows, deposits, or refunds; `""` for outflows.
 6. `Debit`: Positive plain number for purchases, fees, or outflows; `""` for inflows.
 7. `Master Category`: Exact string from [references/taxonomy.md](references/taxonomy.md).
 8. `Sub Category`: Exact paired string from [references/taxonomy.md](references/taxonomy.md).
-9. `confidence`: Plain integer `0`–`100` (no `%`).
+9. `confidence`: Plain integer `0`–`99` (no `%`).
 
-### 4. Categorization & Confidence Decay
+### 4. Categorization & Confidence Cascade
 
-- **Case A — Historical Single-Purpose Match:** Compute the canonical merchant key (excluding multi-purpose merchants and generic rails in [references/taxonomy.md](references/taxonomy.md)), select the **most recent** matching row by `Date`, copy `(Master Category, Sub Category)` verbatim, and set `confidence = max(0, previous_confidence - 1)` (`75` if blank/non-numeric).
-- **Case B — Email Receipt & Cold Inference (`confidence <= 80`):**
-  - *Multi-purpose / generic rail:* If an email connector is available, follow [references/email_receipt_lookup.md](references/email_receipt_lookup.md) (`[-14d, +2d]`, exact amount `±0.05`, shipment-first) and score `70`–`80` (`<= 65` if `< 70%` mixed box) as `Email Receipt (<=80)`. If unavailable, redacted, or unmatched, score `<= 60` (`Other | Unknown` at `<= 25` for bare transfers) as `Inferred (<=80)`.
-  - *Single-purpose cold merchant:* Use domain knowledge and web search on cryptic descriptors; score `<= 80` (`Other | Unknown` at `<= 25` if unidentifiable) as `Inferred (<=80)`.
+Evaluate each row in strict priority order ([references/validation_and_matching.md](references/validation_and_matching.md)):
+
+1. **Tier 0 — Sheet `Rules` Tab (`Rule (99)`):** Match `Rules` pattern + optional account/amount bounds -> copy pair verbatim, set non-decaying `confidence = 99`.
+2. **Tier 1 — Composite Historical Match (`Historical (-1)`):** Match canonical single-purpose key (excluding multi-purpose/generic descriptors in [references/taxonomy.md](references/taxonomy.md)). If history has 1 category, pick latest `Date`; if `>= 2` categories collide on one vendor, match same `Account` + amount within `±10%` (closest billing-day tie-break), else drop to Tier 3 (`<= 70`). Set `confidence = max(0, previous_confidence - 1)` (`75` if blank).
+3. **Tier 2 — Cross-Account Transfer Pairing (`Context Match (<=80)`):** Match transfer/payment rows against an equal-and-opposite amount (`Debit == Credit` within `0–3` days) on another `Account` using `owner_account_map` (`confidence = 80`).
+4. **Tier 3 — Context Enrichment & Cold Inference (`<= 80`):** Apply [references/context_enrichment.md](references/context_enrichment.md) (`Email Receipt (<=80)` or `Context Match (<=80)` via `Grocery Receipts Log` / Calendar at `70`–`80`, `<= 65` mixed basket) or web search on cryptic single-purpose merchants (`Inferred (<=80)` at `<= 80`; unitemized marketplace `<= 60`; unidentifiable/bare transfer `Other | Unknown` at `<= 25`).
 
 ### 5. Safe Sheet Write & Same-Session Corrections
 
-- Pass the 7-point gate in [references/validation_and_matching.md](references/validation_and_matching.md).
-- Write plain numeric values (`Credit`, `Debit`, `confidence`) starting at the **first empty row in Columns A–D** of `transactions_tab` without altering styling.
-- Update or delete existing rows in place **only** when correcting rows logged earlier in the **current session**; require explicit confirmation before editing prior-session rows.
+- Pass the 7-point gate in [references/validation_and_matching.md](references/validation_and_matching.md), writing plain numeric values (`Credit`, `Debit`, `confidence`) at the **first empty row in Columns A–D** of `transactions_tab`.
+- Update or delete existing rows in place **only** when correcting rows logged in the **current session**; confirm before editing prior-session rows.
 
 ### 6. Chat Output Contract
 
 Respond with zero preamble:
 1. Hyperlinked spreadsheet title (append a native file chip on a new line **only** if supported by the host UI).
-2. 10-column Markdown table (`Owner | Account | Date | Description | Credit | Debit | Master Category | Sub Category | confidence | Source`) where `Source` is `Historical (-1)`, `Email Receipt (<=80)`, or `Inferred (<=80)`.
-3. One brief footer line **only** when rows were skipped (`Pending`/`Duplicate`), mixed-box (`<= 65`), or flagged (`confidence <= 60`).
+2. 10-column Markdown table (`Owner | Account | Date | Description | Credit | Debit | Master Category | Sub Category | confidence | Source`) where `Source` is `Rule (99)`, `Historical (-1)`, `Email Receipt (<=80)`, `Context Match (<=80)`, or `Inferred (<=80)`.
+3. One brief footer line **only** when rows were skipped (`Pending`/`Duplicate`) or flagged (`<= 70` collision anomaly, `<= 65` mixed basket, or `<= 60` unitemized).
 
 ## Negative Constraints
 
-- Never invent categories, translate taxonomy labels, or swap `Master Category` and `Sub Category`.
-- Never assign `confidence > 80` on cold or email-assisted inference, or chain `-1` historical decay on unitemized multi-purpose merchants.
-- Never split one bank charge into multiple rows, write `$`/`,`/`+`/`-`/`%`/`0`-for-blank into numeric cells, or draft/send/modify emails.
-- Never overwrite historical rows or touch `protected_tabs` without explicit user confirmation.
+- Never invent categories, swap `Master Category`/`Sub Category`, or use banking-app UI category/MCC badges as classification signals.
+- Never output `confidence == 100`, exceed `80` outside Tier 0/1, or chain `-1` decay on unitemized multi-purpose merchants.
+- Never split one bank charge into multiple rows, write `$`/`,`/`+`/`-`/`%`/`0`-for-blank into numeric cells, or modify external sheets, emails, or calendars.
+- Never overwrite historical rows or `protected_tabs` without explicit confirmation.
 
 ## Examples
 
-### Example 1: Nominal (Checking Screenshot — Historical Decay + Web-Inferred Vet Clinic)
+### Example 1: Nominal (Checking — `Rules` Tab `99` + Composite Insurer Split + Calendar Clinic Match)
 
-**Input:** Screenshot of `Maple Checking` (`Owner: Alex`) showing posted transactions on `2026-11-14`: `METRO MARKET #412` (`-$142.65`) and `RIVERSIDE VET CLINIC` (`-$95.00`). *(Sheet history: `2026-11-02` `METRO MARKET #412` -> `Essential Living | Groceries`, `confidence: 99`; no prior `RIVERSIDE VET CLINIC` rows.)*
+**Input:** Screenshot of `Maple Checking` (`Owner: Alex`) on `2026-11-18`: `MORTGAGE AUTOPAY` (`-$1,450.00`), `APEX INSURANCE` (`-$64.20`, app badge says `Financial`), and `DRE TREMBLAY INC` (`-$185.00`, app badge says `Professional Services`). *(`Rules` tab pins `MORTGAGE AUTOPAY` -> `Housing & Utilities | Rent / Mortgage`; history for `APEX INSURANCE` has `2026-11-05` `$118.40` `Auto Insurance` at `99` and `2026-10-18` `$64.20` `Home / Tenant Insurance` at `99`; Calendar on `2026-11-18` has `"Dentist 14:00"`.)*
 
 **Output:**
 
@@ -99,12 +97,13 @@ Respond with zero preamble:
 
 | Owner | Account | Date | Description | Credit | Debit | Master Category | Sub Category | confidence | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Alex | Maple Checking | 2026-11-14 | METRO MARKET #412 | | 142.65 | Essential Living | Groceries | 98 | Historical (-1) |
-| Alex | Maple Checking | 2026-11-14 | RIVERSIDE VET CLINIC | | 95.00 | Essential Living | Pet Care & Veterinary | 75 | Inferred (<=80) |
+| Alex | Maple Checking | 2026-11-18 | MORTGAGE AUTOPAY | | 1450.00 | Housing & Utilities | Rent / Mortgage | 99 | Rule (99) |
+| Alex | Maple Checking | 2026-11-18 | APEX INSURANCE | | 64.20 | Housing & Utilities | Home / Tenant Insurance | 98 | Historical (-1) |
+| Alex | Maple Checking | 2026-11-18 | DRE TREMBLAY INC [Calendar: Dental visit] | | 185.00 | Essential Living | Healthcare & Pharmacy | 78 | Context Match (<=80) |
 
-### Example 2: Noisy / Edge (Credit Card — Email Match + Unmatched Fallback + Skips)
+### Example 2: Noisy / Edge (Credit Card — Email + Grocery Sheet Match + Fallback + Skips)
 
-**Input:** Screenshot of `Cobalt Visa` (`Owner: Alex`, captured `2026-11-28`, year omitted on rows) showing: `Pending — BISTRO NORD` (`$34.10`, `Nov 28`), `CITY TRANSIT PASS` (`$48.20`, `Nov 25`, already on sheet), `AMAZON.CA*2K9P1` (`$62.40`, `Nov 27`; prior `AMAZON.CA` row is `Electronics & Tech`, `confidence: 100`; shipment email on `2026-11-26` bills `$62.40` for `Dry Cat Food 7 kg`), `WALMART SUPERCENTRE` (`$44.15`, `Nov 27`; no matching email receipt), and `OUTDOOR GEAR CO` (`-$29.99`, `Nov 26`).
+**Input:** Screenshot of `Cobalt Visa` (`Owner: Alex`, captured `2026-11-28`, year omitted) showing: `Pending — BISTRO NORD` (`$34.10`, `Nov 28`), `CITY TRANSIT PASS` (`$48.20`, `Nov 25`, already on sheet), `AMAZON.CA*2K9P1` (`$62.40`, `Nov 27`; shipment email on `2026-11-26` bills `$62.40` for `Dry Cat Food`), `COSTCO WHOLESALE #512` (`$214.80`, `Nov 27`; `Grocery Receipts Log` has `$206.50` Costco food items on `2026-11-27`), `WALMART SUPERCENTRE` (`$44.15`, `Nov 27`; no email or grocery log match), and `OUTDOOR GEAR CO` (`-$29.99`, `Nov 26`).
 
 **Output:**
 
@@ -113,6 +112,7 @@ Respond with zero preamble:
 | Owner | Account | Date | Description | Credit | Debit | Master Category | Sub Category | confidence | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Alex | Cobalt Visa | 2026-11-27 | AMAZON.CA*2K9P1 [Dry cat food] | | 62.40 | Essential Living | Pet Care & Veterinary | 78 | Email Receipt (<=80) |
+| Alex | Cobalt Visa | 2026-11-27 | COSTCO WHOLESALE #512 [Grocery log match] | | 214.80 | Essential Living | Groceries | 78 | Context Match (<=80) |
 | Alex | Cobalt Visa | 2026-11-27 | WALMART SUPERCENTRE | | 44.15 | Essential Living | Groceries | 55 | Inferred (<=80) |
 | Alex | Cobalt Visa | 2026-11-26 | OUTDOOR GEAR CO | 29.99 | | Income & Transfers | Reimbursement / Refund | 75 | Inferred (<=80) |
 
