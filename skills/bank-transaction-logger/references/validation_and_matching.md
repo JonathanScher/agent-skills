@@ -21,6 +21,15 @@ Verify the account's UI convention in [config.md](config.md) and visible labels 
 | **Standard Credit Card** (positive spend) | Shown as `84.32` -> `Debit: 84.32`, `Credit: ""` | Shown as `-29.99` or `CR` -> `Credit: 29.99`, `Debit: ""` |
 | **Signed-Outflow Credit Card** (unified app) | Shown as `-84.32` -> cross-check [config.md](config.md) & merchant semantics -> `Debit: 84.32`, `Credit: ""` | Shown as `+500.00` (`PAYMENT - THANK YOU` / refund) -> `Credit: 500.00`, `Debit: ""` |
 
+## 2B. Amortizing Loan & Mortgage Split Rule (Scoped 2-Row Exception)
+
+1. **Sole exception to `1 charge = 1 row`:** Trigger **only** on `Loan / Mortgage` accounts when an entry displays both `Total Payment` (e.g., `Automatic payment /from CHK:650.00$ - Interest`) and one component `X` (e.g., `-$410.25`). Never split retail, marketplace, or card charges.
+2. **Exact cent math & multi-week amortization check:** Compute `Y = round(Total Payment - X, 2)` (`X > 0`, `Y > 0`, `X + Y == Total Payment` to `0.00`). Across `>= 2` consecutive regular equal payments (oldest `Date` -> newest `Date`), verify that the **decreasing** figure over time is assigned to **Interest** and the **increasing** remainder (`Total Payment - Interest`) is assigned to **Principal**.
+3. **2-Row output format (plus standalone `Prepay`):**
+   - Row 1 (Interest): `<Cleaned payment label> — Interest (<Funding cue> <Total Payment>)` | `Credit: ""` | `Debit: <Interest>` | `Housing & Utilities | Rent / Mortgage`
+   - Row 2 (Principal): `<Cleaned payment label> — Principal (<Funding cue> <Total Payment>)` | `Credit: ""` | `Debit: <Principal>` | `Financial Goals | Debt Repayment (Principal)`
+   - Standalone `Prepay` (principal-only lump sum with no interest component): **1 `Debit` row** -> `Financial Goals | Debt Repayment (Principal)`.
+
 ## 3. Description Cleaning, Anti-MCC Rule & Canonical Merchant Key
 
 1. **Stored `Description` (Column D):** Keep the human-readable merchant string, stripping banking UI chrome (`Pending`, `Posted`, card-last-4 pills, app category icons, and secondary FX rate sublines when the settled `default_currency` amount is shown). Collapse repeated whitespace. When resolved via [context_enrichment.md](context_enrichment.md) or cross-account pairing, append a concise 2–5 word `[cue]` suffix (e.g., `AMAZON.CA*2K9P1 [Dry cat food]`).
@@ -43,8 +52,8 @@ Verify the account's UI convention in [config.md](config.md) and visible labels 
    - **Single-category history:** If all prior matching rows share one unique `(Master Category, Sub Category)`, pick the **most recent `Date`** (highest `confidence` tie-break) and set `confidence = max(0, previous_confidence - 1)` (`75` if blank/non-numeric).
    - **Multi-category vendor collision (`>= 2` categories in history, e.g., same insurer billing Auto vs. Home insurance, or city property tax vs. water):** Filter prior rows on the same `Account` within **`±10%` of the transaction amount**, breaking ties by closest billing day-of-month (`±3` days) and then latest `Date`; apply `max(0, previous_confidence - 1)`. If **no** prior row falls within `±10%` of the amount, do **not** guess from date alone—fall through to Tier 3 capped at `<= 70` and flag in footer.
 3. **Tier 2 — Cross-Account Transfer Pairing (`Context Match (<=80)` or `Historical (-1)`):**
-   - For transfer, payment, or investment movement descriptors (`TRANSFER`, `VIREMENT`, `AUTOPAY`, `PAYMENT`), search recent `transactions_tab` rows and other screenshots in the current batch for an **equal and opposite amount** (`Debit == Credit`) on another `Account` within **`0`–`3` calendar days**:
-     - Map using the destination/counterparty account's `Inbound Transfer Category` in [config.md](config.md) (`Internal Transfer` for checking/credit-card payoffs; `High-Yield Savings`, `Tax-Advantaged Accounts`, or `Retirement Investments` for goal accounts), append `[Pair: <Other Account>]` if generic, and score **`confidence = 80`** (`Context Match (<=80)`), unless already matched at higher confidence via Tier 0/1.
+   - For transfer, payment, or investment movement descriptors (`TRANSFER`, `VIREMENT`, `AUTOPAY`, `PAYMENT`), search recent `transactions_tab` rows and other screenshots in the current batch for an **equal and opposite amount** (`Debit == Credit`)—or the **exact sum** (`Debit_Interest + Debit_Principal == Debit_Checking`) of a split loan payment—on another `Account` within **`0`–`3` calendar days**:
+     - Map using the destination/counterparty account's `Inbound Transfer Category` in [config.md](config.md) (`Internal Transfer` for checking/credit-card payoffs and funded loan splits; `High-Yield Savings`, `Tax-Advantaged Accounts`, or `Retirement Investments` for goal accounts), append `[Pair: <Other Account>]` if generic, and score **`confidence = 80`** (`Context Match (<=80)`), unless already matched at higher confidence via Tier 0/1.
 4. **Tier 3 — External Read-Only Context & Cold Inference (Hard Cap `80`):**
    - `70`–`80`: Verified via [context_enrichment.md](context_enrichment.md) — single/dominant (`>= 70%`) Email Receipt (`Email Receipt (<=80)`), `Grocery Receipts Log` food-basket match (`Context Match (<=80)`), or Google Calendar trip/appointment match (`Context Match (<=80)`).
    - `65`–`80`: Clear single-purpose merchant verified by domain knowledge or web search (`Inferred (<=80)`).
@@ -54,7 +63,7 @@ Verify the account's UI convention in [config.md](config.md) and visible labels 
 
 ## 5. Overlap Deduplication Rule
 
-- Match candidate posted rows against existing `transactions_tab` rows on `(Account, exact Date, Credit, Debit, Canonical Lookup Key)` (ignoring any newly appended `[cue]` suffix).
+- Match candidate posted rows against existing `transactions_tab` rows on `(Account, exact Date, Credit, Debit, Canonical Lookup Key)` (ignoring any newly appended `[cue]` suffix). For loan splits, include the split role (`Interest` vs. `Principal`) so the two rows on the same date do not deduplicate each other, while re-uploaded screenshots still skip both as `Duplicate`.
 - Skip as `Duplicate` when already present—except when the uploaded screenshot itself shows `N` distinct identical posted charges on that date (preserve up to `N` total rows).
 
 ## 6. Pre-Write 7-Point Gate & First-Empty-Row Targeting

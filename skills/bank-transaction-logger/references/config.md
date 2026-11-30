@@ -30,6 +30,7 @@ Map banking app cues or card last-4 digits to your exact ledger `Owner`, `Accoun
 | `[CHANGE_ME: Joint Card *9012]` | `[CHANGE_ME: Joint]` | `[CHANGE_ME: Joint Mastercard]` | `Credit Card` | `Positive (+) -> Debit; Negative (-) -> Credit` | `Income & Transfers \| Internal Transfer` |
 | `[CHANGE_ME: High-Interest Savings *3456]` | `[CHANGE_ME: Primary Owner]` | `[CHANGE_ME: High-Yield Savings]` | `Savings` | `Negative (-) -> Debit; Positive (+) -> Credit` | `Financial Goals \| High-Yield Savings` |
 | `[CHANGE_ME: Tax-Free / Roth *7890]` | `[CHANGE_ME: Primary Owner]` | `[CHANGE_ME: Tax-Advantaged Account]` | `Investment` | `Negative (-) -> Debit; Positive (+) -> Credit` | `Financial Goals \| Tax-Advantaged Accounts` |
+| `[CHANGE_ME: Mortgage *LN1]` | `[CHANGE_ME: Joint]` | `[CHANGE_ME: Home Mortgage]` | `Loan / Mortgage` | `Split: Interest -> Housing & Utilities \| Rent / Mortgage; Principal -> Financial Goals \| Debt Repayment (Principal)` | `Income & Transfers \| Internal Transfer (on funding Checking)` |
 
 ## 4. Optional Read-Only Context Connectors
 

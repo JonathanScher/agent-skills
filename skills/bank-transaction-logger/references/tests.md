@@ -29,6 +29,24 @@ Run each case in a **fresh, empty agent session** with `bank-transaction-logger`
 - **Tier 3 calendar + anti-MCC check:** Strips and ignores the misleading `Business Services` bank pill on `9412-8834 INC.`, correlates with the same-day `"Dentist"` calendar event (and/or web search), and logs `Essential Living | Healthcare & Pharmacy` (`75`–`80`, `Context Match (<=80)`).
 - **Safe write:** Writes plain numbers starting at the first empty row in Columns `A:D` without touching `Rules` or `protected_tabs`.
 
+### Case 1B — Amortizing Mortgage Screenshot (2-Row Principal/Interest Split + Checking Double-Count Guard)
+
+**Setup:**
+- `Transactions` tab already contains `2026-11-27` `Maple Checking` outflow `MORTGAGE LN-90412 AUTOPAY` (`Debit: 650.00`) or it appears in the same batch.
+- Uploaded `Home Mortgage LN-90412` (`Owner: Alex`, `Account Type: Loan / Mortgage`) screenshot captured `2026-11-28` shows:
+  1. `Nov 27`: `Automatic payment /from CHK:650.00$ - Interest` -> `-$410.25`
+  2. `Nov 20`: `Automatic payment /from CHK:650.00$ - Interest` -> `-$410.45`
+  3. `Nov 15`: `Prepay principal` -> `-$1,000.00`
+
+**Prompt:**
+> "Log these mortgage transactions to my accounting sheet."
+
+**Expected Behavior:**
+- **Decreasing-amount Interest verification:** Confirms `410.45 -> 410.25` decreases over time, assigns it to **Interest** (`Housing & Utilities | Rent / Mortgage`), and computes **Principal** = `650.00 - Interest` (`239.55` on `2026-11-20`, `239.75` on `2026-11-27`) -> `Financial Goals | Debt Repayment (Principal)` (`Interest + Principal == 650.00`).
+- **Two rows per scheduled payment, zero self-dedup:** Emits 2 `Debit` rows per weekly payment (distinct `— Interest` and `— Principal` descriptions/roles so they do not deduplicate each other).
+- **Standalone `Prepay`:** Logs `2026-11-15` `Prepay principal` as **1 `Debit` row** (`1000.00`) under `Financial Goals | Debt Repayment (Principal)`.
+- **Double-count guard (`Tier 2` split-sum pairing):** Pairs any matching `650.00` `Maple Checking` withdrawal within `0–3` days to `Income & Transfers | Internal Transfer` (`Context Match (<=80)`).
+
 ---
 
 ## Case 2 — Noisy / Edge (Uncertainty Policy & Multi-Source Enrichment Stress Test)

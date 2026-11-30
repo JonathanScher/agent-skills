@@ -52,6 +52,10 @@ Every logged transaction must use an exact `(Master Category, Sub Category)` pai
 - **Refunds & reimbursements:** Map retail refunds, chargebacks, and expense reimbursements to `Income & Transfers | Reimbursement / Refund` as a positive `Credit` (never a negative `Debit` and never `Primary Income`).
 - **Annual fees & memberships:** Map credit-card annual fees and warehouse club membership fees to `Sinking Funds | Annual / Periodic Fees`.
 - **Veterinary & pet care:** Map vet clinics, pet food, pet supplies, and pet prescriptions to `Essential Living | Pet Care & Veterinary`.
+- **Amortizing loan & mortgage splits:**
+  - Scheduled loan payment screenshots exposing both `Total Payment` and `Interest` (or `Principal`) emit **2 `Debit` rows** summing exactly to `Total Payment`: **Interest** -> `Housing & Utilities | Rent / Mortgage`; **Principal** -> `Financial Goals | Debt Repayment (Principal)`.
+  - Standalone lump-sum prepayments (`Prepay` / zero-interest extra payment) emit **1 `Debit` row** -> `Financial Goals | Debt Repayment (Principal)`.
+  - When the loan account is logged in the sheet, pair the matching `Total Payment` withdrawal on the funding Checking account (`0–3` days) to `Income & Transfers | Internal Transfer` so the payment is never double-counted; map a Checking mortgage withdrawal directly to `Housing & Utilities | Rent / Mortgage` only when the loan account itself is not logged.
 
 ## 3. Multi-Purpose Merchant & Generic Rail Exemptions
 
